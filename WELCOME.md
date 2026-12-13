@@ -10,7 +10,7 @@ Live LaTeX preview beside your code, with no LaTeX to install.
 
 After that, pause for a second while typing and the page recompiles.
 
-## New in 0.0.10
+## New in 0.1.0
 
 - **Much faster updates.** The preview no longer stalls for about 30 seconds before showing each change.
 - **It keeps your place.** Your page, zoom and scroll position stay put when the preview updates.

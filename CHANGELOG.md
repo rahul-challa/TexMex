@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.0.10] - 2026-12-13
+## [0.1.0] - 2026-12-13
 ### Fixed
 - Preview stalling for about 30 seconds on every update. pdf.js couldn't load its worker from a VS Code webview URL and waited for the request to time out; the worker now loads from a blob
 - Documents that use `\input`, `\include`, images, local `.sty` files or a `.bib` next to the source failed to compile, because only a temporary copy of the main file was visible to the engine
