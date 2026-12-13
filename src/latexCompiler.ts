@@ -55,7 +55,8 @@ function runProcess(command: string, args: string[], cwd: string, env: NodeJS.Pr
 async function compileWithTectonic(
     context: vscode.ExtensionContext,
     texFilePath: string,
-    outDir: string
+    outDir: string,
+    sourceDir?: string
 ): Promise<CompilationResult> {
     let binaryPath: string;
     try {
@@ -76,7 +77,10 @@ async function compileWithTectonic(
 
     const result = await runProcess(
         binaryPath,
-        [texFilePath, '--outdir', outDir, '--keep-logs', '--synctex'],
+        [
+            texFilePath, '--outdir', outDir, '--keep-logs', '--synctex',
+            ...(sourceDir ? ['-Z', `search-path=${sourceDir}`] : [])
+        ],
         path.dirname(texFilePath),
         { ...process.env, TECTONIC_CACHE_DIR: cacheDir }
     );
@@ -102,7 +106,8 @@ async function compileWithTectonic(
 async function compileWithSystemLatex(
     latexPath: string,
     texFilePath: string,
-    outDir: string
+    outDir: string,
+    sourceDir?: string
 ): Promise<CompilationResult> {
     const baseName = path.basename(texFilePath, '.tex');
     const pdfPath = path.join(outDir, `${baseName}.pdf`);
@@ -112,7 +117,8 @@ async function compileWithSystemLatex(
     const result = await runProcess(
         latexPath,
         ['-interaction=nonstopmode', `-output-directory=${outDir}`, texFilePath],
-        path.dirname(texFilePath),
+        // Relative \input and \includegraphics paths resolve from the working directory
+        sourceDir ?? path.dirname(texFilePath),
         process.env
     );
 
@@ -134,11 +140,15 @@ async function compileWithSystemLatex(
  * Compiles a LaTeX document into a PDF in outDir. Uses the bundled Tectonic
  * engine by default, or a system LaTeX install if the user opted into that
  * via texmex.useSystemLatex.
+ *
+ * texFilePath is a scratch copy, so sourceDir says where the real document
+ * lives: that's where its chapters, images and bibliography are looked up.
  */
 export async function compileLatex(
     context: vscode.ExtensionContext,
     texFilePath: string,
-    outDir: string
+    outDir: string,
+    sourceDir?: string
 ): Promise<CompilationResult> {
     if (!fs.existsSync(outDir)) {
         fs.mkdirSync(outDir, { recursive: true });
@@ -149,8 +159,8 @@ export async function compileLatex(
 
     if (useSystemLatex) {
         const systemLatexPath = config.get<string>('systemLatexPath', 'pdflatex');
-        return compileWithSystemLatex(systemLatexPath, texFilePath, outDir);
+        return compileWithSystemLatex(systemLatexPath, texFilePath, outDir, sourceDir);
     }
 
-    return compileWithTectonic(context, texFilePath, outDir);
+    return compileWithTectonic(context, texFilePath, outDir, sourceDir);
 }

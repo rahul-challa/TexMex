@@ -4,7 +4,6 @@
  */
 
 import { WebSocket, WebSocketServer } from 'ws';
-import * as net from 'net';
 import * as vscode from 'vscode';
 
 interface PeerMessage {
@@ -21,58 +20,53 @@ export class PeerCollaborationServer {
     private peers: Map<string, WebSocket> = new Map();
     private port: number = 0;
     private sessions: Map<string, Set<string>> = new Map();
-    private server: net.Server | null = null;
 
-    async start(initialPort: number = 3000): Promise<number> {
+    /**
+     * Hosts sessions for VS Code windows on this computer. Only listens on
+     * loopback, so nothing on the network can reach it. If another window is
+     * already hosting on this port, that one is used instead.
+     */
+    async start(port: number = 3000): Promise<number> {
         return new Promise((resolve, reject) => {
-            const server = net.createServer();
-            this.server = server;
+            const wss = new WebSocketServer({ port, host: '127.0.0.1' });
 
-            // Find available port
-            const tryPort = (port: number) => {
-                server.listen(port, '127.0.0.1', () => {
+            wss.on('listening', () => {
+                this.wss = wss;
+                this.port = port;
+                resolve(port);
+            });
+
+            wss.on('error', (err: NodeJS.ErrnoException) => {
+                if (err.code === 'EADDRINUSE') {
                     this.port = port;
-                    server.close();
-
-                    // Now create WebSocket server on this port
-                    this.wss = new WebSocketServer({ port });
-
-                    this.wss.on('connection', (ws) => {
-                        const peerId = this.generatePeerId();
-                        this.peers.set(peerId, ws);
-
-                        ws.on('message', (data) => {
-                            try {
-                                const message = JSON.parse(data.toString()) as PeerMessage;
-                                this.handleMessage(peerId, message);
-                            } catch (error) {
-                                console.error('Failed to parse peer message:', error);
-                            }
-                        });
-
-                        ws.on('close', () => {
-                            this.peers.delete(peerId);
-                            this.broadcastPeerLeft(peerId);
-                        });
-
-                        ws.on('error', (error) => {
-                            console.error('WebSocket error:', error);
-                        });
-                    });
-
                     resolve(port);
-                });
+                } else {
+                    reject(err);
+                }
+            });
 
-                server.on('error', (err: any) => {
-                    if (err.code === 'EADDRINUSE') {
-                        tryPort(port + 1);
-                    } else {
-                        reject(err);
+            wss.on('connection', (ws) => {
+                const peerId = this.generatePeerId();
+                this.peers.set(peerId, ws);
+
+                ws.on('message', (data) => {
+                    try {
+                        const message = JSON.parse(data.toString()) as PeerMessage;
+                        this.handleMessage(peerId, message);
+                    } catch (error) {
+                        console.error('Failed to parse peer message:', error);
                     }
                 });
-            };
 
-            tryPort(initialPort);
+                ws.on('close', () => {
+                    this.peers.delete(peerId);
+                    this.broadcastPeerLeft(peerId);
+                });
+
+                ws.on('error', (error) => {
+                    console.error('WebSocket error:', error);
+                });
+            });
         });
     }
 

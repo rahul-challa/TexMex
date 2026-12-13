@@ -104,9 +104,9 @@ section p + p, section p + .tab { margin-top: 18px; }
 .cmd button:hover { background: #dbe7f1; }
 .full { grid-template-columns: minmax(0, 1fr); }
 .full .lead { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 24px clamp(28px, 5vw, 72px); }
-figure img { width: 100%; border-radius: 10px; }
+figure video { display: block; width: 100%; height: auto; border-radius: 10px; background: #1f1f1f; }
 figcaption, caption { font: 400 17px/1.45 var(--cm); text-align: center; }
-figcaption { margin: 14px auto 0; max-width: 60ch; }
+figcaption { margin: 14px auto 0; max-width: 60ch; text-wrap: balance; }
 .tab { overflow-x: auto; margin-top: 28px; }
 table { border-collapse: collapse; width: 100%; border-block: 2px solid var(--ink); font-size: 17px; }
 caption { padding-bottom: 12px; }
@@ -200,7 +200,15 @@ footer span { margin-right: auto; }
       <h2>Read it beside the source</h2>
       <p>The preview opens next to your file. Jump to a page, zoom, save the PDF, or open the settings from its toolbar. If a document won’t compile, <code>TexMex: Show Compiler Log</code> has the engine’s full output.</p>
     </div>
-    <figure><img src="assets/preview.webp" width="1856" height="1472" loading="lazy" alt="VS Code with a LaTeX file on the left and the TexMex preview on the right. The preview toolbar has page, zoom, download and settings controls."><figcaption>Figure 1: TexMex 0.0.9 in VS Code.</figcaption></figure>
+    <figure><video src="assets/live.mp4" poster="assets/live.webp" width="1180" height="628" muted loop playsinline controls preload="none" aria-label="Screen recording: clicking the preview button in VS Code, then typing an equation and a sentence. Each one appears on the typeset page moments later."></video><figcaption>Figure 1: Typing in VS Code with the preview open. Recorded in TexMex 0.0.10.</figcaption></figure>
+  </section>
+
+  <section class="full">
+    <div class="lead">
+      <h2>Bring the whole project</h2>
+      <p>Chapters, images, local styles and bibliographies are found next to your main file. Edit a chapter, save it, and the full document updates without losing your page or zoom.</p>
+    </div>
+    <figure><video src="assets/proj.mp4" poster="assets/proj.webp" width="1180" height="668" muted loop playsinline controls preload="none" aria-label="Screen recording: adding a line to a chapter file and saving it. The preview of the full document updates, then moves to page two, which has a chart and a reference list."></video><figcaption>Figure 2: A document split across files, with a figure and references.</figcaption></figure>
   </section>
 
   <section id="engine">
@@ -342,6 +350,12 @@ $('copy').onclick = async () => {
   $('copy').textContent = ok ? 'Copied' : 'Press Ctrl+C';
   setTimeout(() => { $('copy').textContent = 'Copy'; }, 2000);
 };
+
+// Recordings play while on screen, unless the visitor prefers less motion
+const seen = new IntersectionObserver(list => {
+  for (const { target, isIntersecting } of list) isIntersecting ? target.play().catch(() => {}) : target.pause();
+}, { threshold: .4 });
+if (!still.matches) for (const v of document.querySelectorAll('video')) seen.observe(v);
 
 // Install count, refreshed daily by the main site. The line reads fine without it.
 fetch('/data/texmex-badges.json').then(r => r.json()).then(({ data }) => {

@@ -15,7 +15,7 @@ Steps for cutting a new release. For prior release-specific walkthroughs, see [a
 npm run package
 ```
 
-This produces `texmex-<version>.vsix`. Install it locally first (Extensions view -> ... -> Install from VSIX...) and sanity-check the preview, PDF download, and peer collaboration before publishing.
+This produces `texmex-<version>.vsix`. Install it locally first (Extensions view -> ... -> Install from VSIX...) and sanity-check the preview, a multi-file document, and PDF download before publishing.
 
 ## 2. Tag and push
 

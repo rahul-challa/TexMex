@@ -2,21 +2,28 @@
   "name": "texmex",
   "displayName": "TexMex",
   "publisher": "RahulChalla",
-  "description": "Live LaTeX preview for VS Code. No LaTeX install required.",
-  "version": "0.0.9",
+  "description": "Live LaTeX preview beside your code, with no LaTeX install. Free and compiles on your computer.",
+  "version": "0.0.10",
   "engines": {
     "vscode": "^1.85.0"
   },
   "icon": "assets/logo.png",
+  "galleryBanner": {
+    "color": "#1c6aa7",
+    "theme": "dark"
+  },
   "categories": [
-    "Other"
+    "Visualization",
+    "Education"
   ],
   "keywords": [
     "latex",
+    "tex",
     "preview",
     "pdf",
-    "tex",
-    "documentation"
+    "tectonic",
+    "math",
+    "live preview"
   ],
   "activationEvents": [
     "onLanguage:latex",
@@ -27,28 +34,28 @@
     "commands": [
       {
         "command": "texmex.openPreview",
-        "title": "TexMex: Open Live Preview",
+        "title": "Open Live Preview",
         "category": "TexMex",
         "icon": "$(open-preview)"
       },
       {
         "command": "texmex.createPeerSession",
-        "title": "TexMex: Create Peer Session",
+        "title": "Create Peer Session",
         "category": "TexMex"
       },
       {
         "command": "texmex.joinPeerSession",
-        "title": "TexMex: Join Peer Session",
+        "title": "Join Peer Session",
         "category": "TexMex"
       },
       {
         "command": "texmex.redownloadEngine",
-        "title": "TexMex: Reinstall LaTeX Engine",
+        "title": "Reinstall LaTeX Engine",
         "category": "TexMex"
       },
       {
         "command": "texmex.showOutputLog",
-        "title": "TexMex: Show Compiler Log",
+        "title": "Show Compiler Log",
         "category": "TexMex"
       }
     ],
@@ -58,27 +65,27 @@
         "texmex.updateDelay": {
           "type": "number",
           "default": 1000,
-          "description": "Delay in milliseconds before updating the preview after changes"
+          "description": "How long to wait after you stop typing before recompiling, in milliseconds."
         },
         "texmex.enablePeerWork": {
           "type": "boolean",
-          "default": true,
-          "description": "Enable peer collaboration features (WebSocket support)"
+          "default": false,
+          "description": "Experimental, off by default. Links the previews of two VS Code windows on this computer. It doesn't connect different computers. Reload the window after changing it."
         },
         "texmex.peerServerPort": {
           "type": "number",
           "default": 3000,
-          "description": "Port for the peer collaboration server"
+          "description": "Port the experimental peer sessions use on this computer."
         },
         "texmex.useSystemLatex": {
           "type": "boolean",
           "default": false,
-          "description": "Advanced: use a LaTeX distribution already installed on your system instead of TexMex's bundled LaTeX engine"
+          "description": "Compile with the LaTeX you already have installed instead of TexMex's own engine."
         },
         "texmex.systemLatexPath": {
           "type": "string",
           "default": "pdflatex",
-          "description": "Path to your system LaTeX compiler executable. Only used when texmex.useSystemLatex is enabled"
+          "description": "Which compiler to run when texmex.useSystemLatex is on, such as pdflatex, xelatex or lualatex."
         }
       }
     },
@@ -88,6 +95,16 @@
           "command": "texmex.openPreview",
           "when": "resourceExtname == .tex",
           "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "texmex.createPeerSession",
+          "when": "config.texmex.enablePeerWork"
+        },
+        {
+          "command": "texmex.joinPeerSession",
+          "when": "config.texmex.enablePeerWork"
         }
       ]
     }
@@ -135,7 +152,7 @@
   "bugs": {
     "url": "https://github.com/rahul-challa/TexMex/issues"
   },
-  "homepage": "https://github.com/rahul-challa/TexMex#readme",
+  "homepage": "https://rahulchalla.com/TexMex/",
   "author": "Rahul Challa <challaviswanadhrahul@gmail.com>",
   "license": "MIT"
 }

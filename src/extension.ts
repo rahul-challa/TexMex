@@ -6,7 +6,7 @@
  *
  * Features:
  * - Live LaTeX preview with automatic updates
- * - Peer collaboration via WebSocket
+ * - Multi-file projects (\input, images, bibliographies)
  * - PDF download functionality
  * - No external runtime dependencies
  */
@@ -28,6 +28,10 @@ let peerServer: PeerCollaborationServer | undefined;
 let peerClient: PeerClient | undefined;
 let serverPort: number = 0;
 let extensionContext: vscode.ExtensionContext;
+/** The document being previewed: the one with \documentclass, not a chapter it pulls in. */
+let rootUri: vscode.Uri | undefined;
+/** The viewer currently in the panel, if it isn't showing an error or closed. */
+let viewer: { isDark: boolean; ready: boolean; pendingPdf?: string } | undefined;
 
 /**
  * Returns a stable per-workspace scratch directory under the OS temp folder,
@@ -62,6 +66,26 @@ function findTexEditor(): vscode.TextEditor | undefined {
 }
 
 /**
+ * True for a file that can't compile by itself (a chapter, say) while the
+ * document it belongs to is already being previewed.
+ */
+function isPartOfPreviewedRoot(document: vscode.TextDocument): boolean {
+    return !!rootUri
+        && document.uri.toString() !== rootUri.toString()
+        && !document.getText().includes('\\documentclass');
+}
+
+/** Recompiles the previewed document, picking up files it includes. */
+async function refreshRoot() {
+    if (!rootUri) return;
+    try {
+        await updatePreview(await vscode.workspace.openTextDocument(rootUri));
+    } catch (error) {
+        outputChannel.appendLine(`Couldn't reopen ${rootUri.fsPath}: ${(error as Error).message}`);
+    }
+}
+
+/**
  * Activates the extension and registers all commands and event handlers.
  * @param context The extension context
  */
@@ -70,7 +94,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     // Initialize peer server if collaboration is enabled
     const config = vscode.workspace.getConfiguration('texmex');
-    const enablePeerWork = config.get<boolean>('enablePeerWork', true);
+    const enablePeerWork = config.get<boolean>('enablePeerWork', false);
 
     if (enablePeerWork) {
         initializePeerServer(context);
@@ -99,12 +123,17 @@ export function activate(context: vscode.ExtensionContext) {
             createPreviewPanel(context);
         }
 
-        updatePreview(editor.document);
+        if (isPartOfPreviewedRoot(editor.document)) {
+            refreshRoot();
+        } else {
+            rootUri = editor.document.uri;
+            updatePreview(editor.document);
+        }
     });
 
     const joinPeerCmd = vscode.commands.registerCommand('texmex.joinPeerSession', async () => {
         if (!enablePeerWork) {
-            vscode.window.showErrorMessage('Peer work is not enabled. Enable it in settings.');
+            vscode.window.showErrorMessage('Peer sessions are experimental and off by default. Turn on texmex.enablePeerWork and reload the window to try them.');
             return;
         }
 
@@ -120,7 +149,7 @@ export function activate(context: vscode.ExtensionContext) {
 
     const createPeerSessionCmd = vscode.commands.registerCommand('texmex.createPeerSession', () => {
         if (!peerServer) {
-            vscode.window.showErrorMessage('Peer server not initialized');
+            vscode.window.showErrorMessage('Peer sessions are experimental and off by default. Turn on texmex.enablePeerWork and reload the window to try them.');
             return;
         }
 
@@ -154,11 +183,15 @@ export function activate(context: vscode.ExtensionContext) {
 
     // Watch for document changes
     const changeDisposable = vscode.workspace.onDidChangeTextDocument(event => {
-        if (previewPanel && event.document === vscode.window.activeTextEditor?.document) {
+        if (previewPanel && event.document === vscode.window.activeTextEditor?.document
+            && !isPartOfPreviewedRoot(event.document)) {
             if (updateTimeout) {
                 clearTimeout(updateTimeout);
             }
             updateTimeout = setTimeout(() => {
+                if (event.document.fileName.toLowerCase().endsWith('.tex')) {
+                    rootUri = event.document.uri;
+                }
                 updatePreview(event.document);
             }, config.get('updateDelay', 1000));
         }
@@ -172,6 +205,13 @@ export function activate(context: vscode.ExtensionContext) {
         }
     });
 
+    // The engine reads included files from disk, so they show up once saved
+    const saveDisposable = vscode.workspace.onDidSaveTextDocument(document => {
+        if (previewPanel && /\.(tex|bib|sty|cls)$/i.test(document.fileName) && isPartOfPreviewedRoot(document)) {
+            refreshRoot();
+        }
+    });
+
     context.subscriptions.push(
         openPreviewCmd,
         joinPeerCmd,
@@ -179,6 +219,7 @@ export function activate(context: vscode.ExtensionContext) {
         redownloadEngineCmd,
         showOutputLogCmd,
         changeDisposable,
+        saveDisposable,
         outputChannel
     );
 }
@@ -186,7 +227,7 @@ export function activate(context: vscode.ExtensionContext) {
 async function initializePeerServer(context: vscode.ExtensionContext) {
     try {
         peerServer = new PeerCollaborationServer();
-        serverPort = await peerServer.start();
+        serverPort = await peerServer.start(vscode.workspace.getConfiguration('texmex').get<number>('peerServerPort', 3000));
         console.log(`TexMex peer server started on port ${serverPort}`);
     } catch (error) {
         console.error('Failed to start peer server:', error);
@@ -246,12 +287,20 @@ function createPreviewPanel(context: vscode.ExtensionContext) {
 
     previewPanel.onDidDispose(() => {
         previewPanel = undefined;
+        viewer = undefined;
     });
 
     // Handle messages from the webview
     previewPanel.webview.onDidReceiveMessage(
         async message => {
-            if (message.command === 'downloadPDF') {
+            if (message.command === 'ready') {
+                if (!viewer || !previewPanel) return;
+                viewer.ready = true;
+                if (viewer.pendingPdf) {
+                    previewPanel.webview.postMessage({ command: 'showPdf', pdf: viewer.pendingPdf });
+                    viewer.pendingPdf = undefined;
+                }
+            } else if (message.command === 'downloadPDF') {
                 await handlePdfDownload();
             } else if (message.command === 'openSettings') {
                 await vscode.commands.executeCommand('workbench.action.openSettings', '@ext:RahulChalla.texmex');
@@ -303,6 +352,33 @@ async function handlePdfDownload() {
 }
 
 /**
+ * Shows a compiled PDF. Reuses the viewer when there is one, so the reader
+ * keeps their page, zoom and scroll position.
+ */
+async function showPdf(panel: vscode.WebviewPanel, pdfPath: string) {
+    const pdf = await convertPdfToBase64(pdfPath);
+    const isDark = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
+
+    if (viewer && viewer.isDark === isDark) {
+        if (viewer.ready) {
+            panel.webview.postMessage({ command: 'showPdf', pdf });
+        } else {
+            viewer.pendingPdf = pdf;
+        }
+        return;
+    }
+
+    viewer = { isDark, ready: false };
+    panel.webview.html = getEmbeddedPdfViewerHtml(pdf, isDark, getPdfViewerResources(extensionContext, panel.webview));
+}
+
+/** Replaces the viewer with an error message. */
+function showError(panel: vscode.WebviewPanel, error: Error) {
+    viewer = undefined;
+    panel.webview.html = getErrorHtml(error, vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark);
+}
+
+/**
  * Updates the preview panel with the latest compiled PDF.
  * @param document The current LaTeX document
  */
@@ -317,21 +393,18 @@ async function updatePreview(document: vscode.TextDocument) {
     fs.writeFileSync(tempFile, content);
 
     try {
-        const result = await compileLatex(extensionContext, tempFile, tempDir);
+        const sourceDir = document.uri.scheme === 'file' ? path.dirname(document.uri.fsPath) : undefined;
+        const result = await compileLatex(extensionContext, tempFile, tempDir, sourceDir);
+
+        if (!previewPanel) return; // closed while compiling
 
         if (result.success && result.pdfPath) {
-            const base64Pdf = await convertPdfToBase64(result.pdfPath);
-            const isDarkTheme = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
-            const resources = getPdfViewerResources(extensionContext, previewPanel.webview);
-            previewPanel.webview.html = getEmbeddedPdfViewerHtml(base64Pdf, isDarkTheme, resources);
+            await showPdf(previewPanel, result.pdfPath);
         } else {
-            const isDarkTheme = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
-            const error = new Error(result.message);
-            previewPanel.webview.html = getErrorHtml(error, isDarkTheme);
+            showError(previewPanel, new Error(result.message));
         }
     } catch (error) {
-        const isDarkTheme = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
-        previewPanel.webview.html = getErrorHtml(error as Error, isDarkTheme);
+        if (previewPanel) showError(previewPanel, error as Error);
     }
 }
 
@@ -347,19 +420,15 @@ async function updatePreviewWithFile(filePath: string) {
     try {
         const result = await compileLatex(extensionContext, filePath, tempDir);
 
+        if (!previewPanel) return; // closed while compiling
+
         if (result.success && result.pdfPath) {
-            const base64Pdf = await convertPdfToBase64(result.pdfPath);
-            const isDarkTheme = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
-            const resources = getPdfViewerResources(extensionContext, previewPanel.webview);
-            previewPanel.webview.html = getEmbeddedPdfViewerHtml(base64Pdf, isDarkTheme, resources);
+            await showPdf(previewPanel, result.pdfPath);
         } else {
-            const isDarkTheme = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
-            const error = new Error(result.message);
-            previewPanel.webview.html = getErrorHtml(error, isDarkTheme);
+            showError(previewPanel, new Error(result.message));
         }
     } catch (error) {
-        const isDarkTheme = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
-        previewPanel.webview.html = getErrorHtml(error as Error, isDarkTheme);
+        if (previewPanel) showError(previewPanel, error as Error);
     }
 }
 

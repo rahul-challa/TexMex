@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.0.10] - 2026-12-13
+### Fixed
+- Preview stalling for about 30 seconds on every update. pdf.js couldn't load its worker from a VS Code webview URL and waited for the request to time out; the worker now loads from a blob
+- Documents that use `\input`, `\include`, images, local `.sty` files or a `.bib` next to the source failed to compile, because only a temporary copy of the main file was visible to the engine
+- Editing any other file while the preview was open tried to compile that file as LaTeX
+- Blurry pages on high-resolution screens
+- Commands appearing as "TexMex: TexMex: ..." in the Command Palette
+
+### Changed
+- The preview updates in place and keeps your page, zoom and scroll position
+- Saving a chapter, style or bibliography refreshes the main document's preview
+- Peer sessions are off by default and marked experimental. They only link VS Code windows on the same computer, not different computers as earlier notes said
+- The peer session server only accepts connections from this computer. Before, it also listened on the network
+- New README, welcome page, icon and Marketplace details
+
 ## [0.0.9] - 2026-09-18
 ### Fixed
 - Preview panel rendering blank - the old viewer relied on a `blob:` iframe and VS Code webviews don't expose a native PDF plugin to render it. Replaced with a bundled `pdf.js`, rendering pages to a canvas

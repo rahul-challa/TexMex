@@ -232,8 +232,6 @@ export function getEmbeddedPdfViewerHtml(
     <script type="module" nonce="${nonce}">
         import * as pdfjsLib from "${pdfJsUri}";
 
-        pdfjsLib.GlobalWorkerOptions.workerSrc = "${pdfWorkerUri}";
-
         const vscode = acquireVsCodeApi();
         const container = document.getElementById('pdf-container');
         const prevButton = document.getElementById('prev-page');
@@ -241,13 +239,26 @@ export function getEmbeddedPdfViewerHtml(
         const pageInput = document.getElementById('page-number');
         const zoomLevelButton = document.getElementById('zoom-level');
 
-        const pdfBase64 = '${pdfBase64}';
-        const pdfBytes = Uint8Array.from(atob(pdfBase64), c => c.charCodeAt(0));
+        // Where the reader was, kept when the panel is rebuilt (after a LaTeX error, say)
+        const saved = vscode.getState() || {};
 
         let pdfDoc = null;
-        let currentPage = 1;
-        let zoomLevel = 1.5;
+        let currentPage = saved.page || 1;
+        let zoomLevel = saved.zoom || 1.5;
         let renderTask = null;
+        let renderId = 0;
+        let loadId = 0;
+
+        // A worker can't load scripts from VS Code's webview URLs: the request
+        // hangs for 30 seconds before pdf.js gives up on it. The page itself can
+        // fetch them, so hand the worker its source as a blob instead.
+        const workerReady = fetch("${pdfWorkerUri}")
+            .then(response => response.text())
+            .then(source => {
+                pdfjsLib.GlobalWorkerOptions.workerSrc =
+                    URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+                return new pdfjsLib.PDFWorker();
+            });
 
         function showError(message) {
             container.innerHTML = '<div class="error"><h3>Error</h3><pre>' +
@@ -265,26 +276,31 @@ export function getEmbeddedPdfViewerHtml(
         async function renderPage(pageNumber) {
             if (!pdfDoc) return;
 
+            const id = ++renderId;
             if (renderTask) {
                 renderTask.cancel();
             }
 
             const page = await pdfDoc.getPage(pageNumber);
+            if (id !== renderId) return;
+
+            // Draw at the screen's real resolution, up to a sane canvas size
             const viewport = page.getViewport({ scale: zoomLevel });
+            const density = Math.min(window.devicePixelRatio || 1,
+                Math.sqrt(32e6 / (viewport.width * viewport.height)));
+            const canvas = document.createElement('canvas');
+            canvas.id = 'pdf-canvas';
+            canvas.width = Math.floor(viewport.width * density);
+            canvas.height = Math.floor(viewport.height * density);
+            canvas.style.width = viewport.width + 'px';
+            canvas.style.height = viewport.height + 'px';
+            canvas.style.flexShrink = '0';
 
-            let canvas = document.getElementById('pdf-canvas');
-            if (!canvas) {
-                canvas = document.createElement('canvas');
-                canvas.id = 'pdf-canvas';
-                container.innerHTML = '';
-                container.appendChild(canvas);
-            }
-
-            canvas.width = viewport.width;
-            canvas.height = viewport.height;
-
-            const canvasContext = canvas.getContext('2d');
-            renderTask = page.render({ canvasContext, viewport });
+            renderTask = page.render({
+                canvasContext: canvas.getContext('2d'),
+                viewport,
+                transform: [density, 0, 0, density, 0, 0]
+            });
 
             try {
                 await renderTask.promise;
@@ -292,20 +308,42 @@ export function getEmbeddedPdfViewerHtml(
                 if (error && error.name === 'RenderingCancelledException') return;
                 throw error;
             }
+            if (id !== renderId) return;
 
+            // Swap in the finished page, so the old one stays visible until then
+            container.replaceChildren(canvas);
             updateToolbar();
+            vscode.setState({ page: currentPage, zoom: zoomLevel });
         }
 
-        async function loadPdf() {
+        async function loadPdf(base64) {
+            const id = ++loadId;
             try {
-                const loadingTask = pdfjsLib.getDocument({ data: pdfBytes });
-                pdfDoc = await loadingTask.promise;
-                currentPage = 1;
+                const worker = await workerReady;
+                const data = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+                const next = await pdfjsLib.getDocument({ data, worker }).promise;
+                if (id !== loadId) {
+                    next.loadingTask.destroy();
+                    return;
+                }
+                const previous = pdfDoc;
+                pdfDoc = next;
+                currentPage = Math.min(currentPage, pdfDoc.numPages);
+                const { scrollTop, scrollLeft } = container;
                 await renderPage(currentPage);
+                container.scrollTo(scrollLeft, scrollTop);
+                if (previous) previous.loadingTask.destroy();
             } catch (error) {
                 showError('Failed to render PDF: ' + (error && error.message ? error.message : error));
             }
         }
+
+        // Later compiles arrive as messages, without rebuilding the panel
+        window.addEventListener('message', event => {
+            if (event.data && event.data.command === 'showPdf') {
+                loadPdf(event.data.pdf);
+            }
+        });
 
         function goToPage(page) {
             if (!pdfDoc || page < 1 || page > pdfDoc.numPages) return;
@@ -337,7 +375,8 @@ export function getEmbeddedPdfViewerHtml(
         document.getElementById('zoom-out').addEventListener('click', () => setZoom(zoomLevel - 0.1));
         zoomLevelButton.addEventListener('click', () => setZoom(1.0));
 
-        loadPdf();
+        loadPdf('${pdfBase64}');
+        vscode.postMessage({ command: 'ready' });
     </script>
 </body>
 </html>`;
