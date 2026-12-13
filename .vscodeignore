@@ -28,4 +28,7 @@ archive/**
 build.bat
 build.sh
 sample.tex
-scripts/** 
+scripts/**
+
+# Product site (GitHub Pages)
+docs/**

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TexMex: live LaTeX preview for VS Code</title>
+<meta name="description" content="A free VS Code extension that typesets your LaTeX beside your code as you type. No TeX Live or MiKTeX to install, and documents compile on your own computer.">
+<link rel="canonical" href="https://rahulchalla.com/TexMex/">
+<meta name="theme-color" content="#1c6aa7">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rahulchalla.com/TexMex/">
+<meta property="og:title" content="TexMex: live LaTeX preview for VS Code">
+<meta property="og:description" content="Typeset LaTeX beside your code as you type, with no LaTeX install.">
+<meta property="og:image" content="https://rahulchalla.com/TexMex/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.png" type="image/png">
+<link rel="preload" href="assets/KaTeX_Main-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&display=swap">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"TexMex","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","url":"https://rahulchalla.com/TexMex/","downloadUrl":"https://marketplace.visualstudio.com/items?itemName=RahulChalla.texmex","license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"Rahul Challa","url":"https://rahulchalla.com/"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+<style>
+/* Computer Modern, the typeface LaTeX itself sets documents in (KaTeX build, SIL OFL) */
+@font-face { font-family: CM; font-weight: 400; font-display: swap; src: url(assets/KaTeX_Main-Regular.woff2) format('woff2'); }
+@font-face { font-family: CM; font-weight: 700; font-display: swap; src: url(assets/KaTeX_Main-Bold.woff2) format('woff2'); }
+:root {
+  color-scheme: light;
+  --blue: #1c6aa7; --deep: #124a77; --ink: #17212b; --soft: #4d5b68; --green: #0b7a34;
+  --cm: CM, 'Latin Modern Roman', 'Times New Roman', serif;
+  --code: Consolas, Menlo, 'DejaVu Sans Mono', monospace;
+  --gut: max(20px, 5vw);
+}
+* { box-sizing: border-box; margin: 0; min-width: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; -webkit-text-size-adjust: 100%; }
+body { background: #fff; color: var(--ink); font: 400 18px/1.6 'Source Sans 3', 'Segoe UI', system-ui, sans-serif; overflow-x: clip; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--blue); text-underline-offset: 3px; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+.blue :focus-visible { outline-color: #fff; }
+code { font-family: var(--code); font-size: .88em; overflow-wrap: anywhere; }
+.in { max-width: 1160px; margin-inline: auto; }
+.blue { background: var(--blue); color: #fff; padding-inline: var(--gut); }
+.blue a { color: #fff; }
+
+/* Header and hero */
+.top { display: flex; align-items: center; gap: 28px; padding-block: 20px; font-size: 17px; }
+.top a { text-decoration: none; }
+.top nav a:hover, footer a:hover { text-decoration: underline; }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; font: 700 24px/1 var(--cm); }
+.brand img { width: 40px; height: 40px; border-radius: 9px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.55); }
+.top nav { display: flex; gap: 26px; }
+.hero { padding-block: clamp(28px, 5vw, 64px) clamp(150px, 19vw, 250px); display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px clamp(32px, 6vw, 88px); align-items: end; }
+h1 { font: 400 clamp(38px, 5.4vw, 66px)/1.06 var(--cm); letter-spacing: -.01em; text-wrap: balance; }
+.hero p { font-size: 20px; line-height: 1.5; max-width: 44ch; }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-top: 22px; }
+.btn { display: inline-flex; align-items: center; min-height: 50px; padding: 0 24px; border-radius: 6px; background: #fff; font-weight: 600; text-decoration: none; transition: background-color .15s; }
+.blue .btn { color: var(--deep); }
+.btn:hover { background: #dcebf7; }
+.hero .meta { margin-top: 16px; font-size: 16px; }
+
+/* Demo */
+.demo { margin: calc(-1 * clamp(130px, 16vw, 210px)) var(--gut) 0; }
+.win { background: #1f1f1f; color: #ccc; border-radius: 10px; overflow: hidden; box-shadow: 0 24px 60px -18px rgba(10, 35, 58, .55); }
+.panes { display: grid; grid-template-columns: 1fr 1fr; }
+.bar { display: flex; align-items: center; height: 42px; background: #181818; font-size: 14px; }
+.bar span { display: flex; align-items: center; height: 100%; padding: 0 18px; background: #1f1f1f; color: #fff; }
+.pv { border-left: 1px solid #333; display: flex; flex-direction: column; }
+.src { font: 15px/1.6 var(--code); padding: 14px 0 18px; height: 370px; overflow: hidden; }
+.ln { display: grid; grid-template-columns: 52px 1fr; }
+.ln::before { content: attr(data-n); color: #6e7681; text-align: right; padding-right: 18px; }
+.ln span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.src i { font-style: normal; }
+.c { color: #dcdcaa; } .k { color: #c586c0; } .m { color: #4ec9b0; } .e { color: #9cdcfe; } .b { color: #ffd700; }
+.caret { display: inline-block; width: 2px; height: 1.15em; margin-right: -2px; vertical-align: text-bottom; background: #fff; }
+.page { flex: 1; display: grid; place-items: center; padding: 18px; background: #1e1e1e; }
+.page img { width: 100%; background: #fff; }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 18px; color: var(--soft); font-size: 16px; }
+.pick button { min-height: 44px; padding: 0 16px; border-radius: 6px; color: var(--blue); font-weight: 600; }
+.pick button:hover { background: #eaf2f9; }
+.pick button[aria-pressed=true] { background: var(--blue); color: #fff; }
+.pick small { font-size: 15px; margin-left: auto; }
+
+/* Numbered sections, set the way LaTeX numbers them */
+main { padding: clamp(56px, 8vw, 104px) var(--gut); }
+section { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 24px clamp(28px, 5vw, 72px); counter-increment: s; }
+section + section { margin-top: clamp(64px, 9vw, 120px); }
+h2 { font: 700 clamp(28px, 3.1vw, 38px)/1.15 var(--cm); display: grid; grid-template-columns: auto 1fr; gap: .7em; align-content: start; text-wrap: balance; }
+h2::before { content: counter(s); }
+h3 { font: 700 22px/1.3 var(--cm); }
+section p { max-width: 64ch; }
+section p + p, section p + .tab { margin-top: 18px; }
+.steps { list-style: none; padding: 0; counter-reset: i; display: grid; gap: 30px; }
+.steps li { counter-increment: i; display: grid; grid-template-columns: 2.2em 1fr; }
+.steps li::before { content: counter(i) '.'; font: 400 22px/1.3 var(--cm); }
+.steps p { grid-column: 2; margin-top: 4px; }
+.cmd { display: flex; align-items: center; gap: 8px; margin-top: 12px; grid-column: 2; background: #eef3f7; border-radius: 6px; padding: 4px 4px 4px 16px; max-width: 560px; }
+.cmd code { flex: 1; padding-block: 8px; user-select: all; }
+.cmd button { min-height: 44px; padding: 0 16px; color: var(--blue); font-weight: 600; border-radius: 5px; }
+.cmd button:hover { background: #dbe7f1; }
+.full { grid-template-columns: minmax(0, 1fr); }
+.full .lead { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 24px clamp(28px, 5vw, 72px); }
+figure img { width: 100%; border-radius: 10px; }
+figcaption, caption { font: 400 17px/1.45 var(--cm); text-align: center; }
+figcaption { margin: 14px auto 0; max-width: 60ch; }
+.tab { overflow-x: auto; margin-top: 28px; }
+table { border-collapse: collapse; width: 100%; border-block: 2px solid var(--ink); font-size: 17px; }
+caption { padding-bottom: 12px; }
+th, td { text-align: left; padding: 9px 16px 9px 0; vertical-align: top; }
+thead th { border-bottom: 1px solid var(--ink); font: 700 18px/1.4 var(--cm); }
+tbody th { font-weight: 400; }
+.set th code { white-space: nowrap; }
+td.n, th.n { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qa { display: grid; gap: 30px; }
+.qa p { margin-top: 4px; }
+
+.end { padding-block: clamp(56px, 8vw, 100px) 28px; }
+.end h2 { display: block; font-weight: 400; font-size: clamp(34px, 4.6vw, 56px); line-height: 1.08; max-width: 18ch; }
+.end h2::before { content: none; }
+footer { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: clamp(56px, 8vw, 100px); padding-top: 20px; border-top: 1px solid rgba(255,255,255,.35); font-size: 16px; }
+footer a { text-decoration: none; }
+footer span { margin-right: auto; }
+
+@media (max-width: 820px) {
+  .hero, section, .full .lead { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding-bottom: 130px; }
+  .demo { margin-top: -100px; }
+  .panes { grid-template-columns: minmax(0, 1fr); }
+  .pv { border-left: 0; }
+  .src { font-size: 13px; height: 326px; }
+  .ln { grid-template-columns: 40px 1fr; } .ln::before { padding-right: 12px; }
+  .pick small { margin-left: 0; width: 100%; }
+}
+@media (max-width: 640px) {
+  .top nav a:not(.gh) { display: none; }
+  .set thead { display: none; }
+  .set tr { display: block; padding-block: 12px; } .set tr + tr { border-top: 1px solid #c5cfd8; }
+  .set th, .set td { display: block; padding: 2px 0; }
+  .set td:nth-child(2)::before { content: 'Default: '; color: var(--soft); }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="blue">
+  <div class="in">
+    <header class="top">
+      <a class="brand" href="#"><img src="assets/icon.png" alt="" width="40" height="40">TexMex</a>
+      <nav aria-label="Main"><a href="#start">Get started</a><a href="#settings">Settings</a><a href="#questions">Questions</a><a class="gh" href="https://github.com/rahul-challa/TexMex">GitHub</a></nav>
+    </header>
+    <div class="hero">
+      <h1>Live LaTeX preview in VS Code, with no LaTeX to install</h1>
+      <div>
+        <p>Type on the left and the typeset page keeps up on the right. TexMex fetches its own compiler the first time you use it, so you can skip TeX Live and MiKTeX.</p>
+        <div class="act"><a class="btn" href="vscode:extension/RahulChalla.texmex">Install in VS Code</a><a href="https://marketplace.visualstudio.com/items?itemName=RahulChalla.texmex">View on the Marketplace</a></div>
+        <p class="meta">Free and open source<span id="installs"></span></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="demo">
+  <div class="in">
+    <div class="win">
+      <div class="panes">
+        <div>
+          <div class="bar"><span>notes.tex</span></div>
+          <div class="src" id="src" role="img" aria-label="LaTeX source being typed into the editor"></div>
+        </div>
+        <div class="pv">
+          <div class="bar"><span>LaTeX Preview</span></div>
+          <div class="page"><img id="out" src="assets/equation-2.svg" width="331" height="238" alt="Typeset page: the Gaussian integral, shown as a numbered equation"></div>
+        </div>
+      </div>
+    </div>
+    <div class="pick" role="group" aria-label="Choose an example">
+      <button data-k="equation" aria-pressed="true">Equation</button><button data-k="matrix" aria-pressed="false">Matrix</button><button data-k="table" aria-pressed="false">Table</button>
+      <small>A replay. The pages were compiled with Tectonic, the engine TexMex uses.</small>
+    </div>
+  </div>
+</div>
+
+<main><div class="in">
+  <section id="start">
+    <h2>Get started</h2>
+    <ol class="steps">
+      <li><h3>Install the extension</h3><p>Use the button above, search for TexMex in the Extensions view, or run:</p>
+        <div class="cmd"><code id="cmd">code --install-extension RahulChalla.texmex</code><button id="copy">Copy</button></div></li>
+      <li><h3>Open a .tex file and click the preview button</h3><p>It sits at the top right of the editor. You can also run <code>TexMex: Open Live Preview</code> from the Command Palette.</p></li>
+      <li><h3>Let the first compile finish</h3><p>TexMex downloads its LaTeX engine once, along with the packages your document uses. Expect the first page to take a minute or so. After that, pause for a second while typing and the page recompiles.</p></li>
+    </ol>
+  </section>
+
+  <section class="full">
+    <div class="lead">
+      <h2>Read it beside the source</h2>
+      <p>The preview opens next to your file. Jump to a page, zoom, save the PDF, or open the settings from its toolbar. If a document won’t compile, <code>TexMex: Show Compiler Log</code> has the engine’s full output.</p>
+    </div>
+    <figure><img src="assets/preview.webp" width="1856" height="1472" loading="lazy" alt="VS Code with a LaTeX file on the left and the TexMex preview on the right. The preview toolbar has page, zoom, download and settings controls."><figcaption>Figure 1: TexMex 0.0.9 in VS Code.</figcaption></figure>
+  </section>
+
+  <section id="engine">
+    <h2>It compiles on your computer</h2>
+    <div>
+      <p>Your document isn’t uploaded anywhere to be typeset. TexMex runs <a href="https://tectonic-typesetting.github.io/">Tectonic</a>, a complete LaTeX engine in a single file, and checks the download against a known SHA-256 hash before using it.</p>
+      <p>Tectonic fetches only the packages a document asks for and keeps them. Once they’re cached, you can work offline.</p>
+      <div class="tab"><table>
+        <caption>Table 1: The one-time engine download</caption>
+        <thead><tr><th scope="col">System</th><th scope="col" class="n">Size</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Windows, x64</th><td class="n">21 MB</td></tr>
+          <tr><th scope="row">macOS, Apple silicon</th><td class="n">22 MB</td></tr>
+          <tr><th scope="row">macOS, Intel</th><td class="n">22 MB</td></tr>
+          <tr><th scope="row">Linux, x64</th><td class="n">10 MB</td></tr>
+          <tr><th scope="row">Linux, arm64</th><td class="n">10 MB</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="settings">
+    <h2>Settings worth knowing</h2>
+    <div>
+      <p>The defaults work without any changes. The gear in the preview toolbar opens these in VS Code.</p>
+      <div class="tab"><table class="set">
+        <caption>Table 2: TexMex settings</caption>
+        <thead><tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>texmex.updateDelay</code></th><td><code>1000</code></td><td>How long to wait after you stop typing before recompiling, in milliseconds</td></tr>
+          <tr><th scope="row"><code>texmex.useSystemLatex</code></th><td><code>false</code></td><td>Compile with the LaTeX you already have installed instead of Tectonic</td></tr>
+          <tr><th scope="row"><code>texmex.systemLatexPath</code></th><td><code>pdflatex</code></td><td>Which compiler to run when you use your own, such as <code>xelatex</code> or <code>lualatex</code></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="questions">
+    <h2>Questions</h2>
+    <div class="qa">
+      <div><h3>Do I need LaTeX installed already?</h3><p>No. You need VS Code 1.85 or later, and an internet connection for the first compile.</p></div>
+      <div><h3>Can I use my own TeX Live or MiKTeX?</h3><p>Yes. Turn on <code>texmex.useSystemLatex</code> and point <code>texmex.systemLatexPath</code> at your compiler.</p></div>
+      <div><h3>Does it run on Windows for Arm?</h3><p>The built-in engine doesn’t have a build for it yet. You can still use TexMex with your own LaTeX install.</p></div>
+      <div><h3>What if the engine download gets interrupted?</h3><p>Run <code>TexMex: Reinstall LaTeX Engine</code> and it will fetch a fresh copy.</p></div>
+      <div><h3>Where do I report a bug?</h3><p>On <a href="https://github.com/rahul-challa/TexMex/issues">GitHub Issues</a>. Pull requests are welcome too.</p></div>
+    </div>
+  </section>
+</div></main>
+
+<div class="blue end"><div class="in">
+  <h2>Open a .tex file and see the page</h2>
+  <div class="act"><a class="btn" href="vscode:extension/RahulChalla.texmex">Install in VS Code</a><a href="https://marketplace.visualstudio.com/items?itemName=RahulChalla.texmex">View on the Marketplace</a></div>
+  <footer><span>Made by <a href="https://rahulchalla.com/" style="text-decoration:underline">Rahul Challa</a></span><a href="https://github.com/rahul-challa/TexMex">Source code</a><a href="https://github.com/rahul-challa/TexMex/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/rahul-challa/TexMex/blob/main/LICENSE">MIT License</a></footer>
+</div></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const FIRST_LINE = 8; // the preamble sits above what the demo shows
+// Each example is typed in two parts, with a compiled page for each: assets/<name>-1.svg and -2.svg
+const demos = {
+  equation: { alt: 'the Gaussian integral, shown as a numbered equation', src: [String.raw`\section{The Gaussian integral}
+For every $a > 0$,
+`, String.raw`\begin{equation}
+  \int_{-\infty}^{\infty} e^{-a x^2} \, dx
+    = \sqrt{\frac{\pi}{a}}.
+\end{equation}
+Square the left side, switch to polar
+coordinates, and the proof is two lines.`] },
+  matrix: { alt: 'a rotation written as a matrix product', src: [String.raw`\section{Rotation in the plane}
+Turning a point by $\theta$ is a product:
+`, String.raw`\begin{equation}
+  \begin{pmatrix} x' \\ y' \end{pmatrix} =
+  \begin{pmatrix}
+    \cos\theta & -\sin\theta \\
+    \sin\theta & \cos\theta
+  \end{pmatrix}
+  \begin{pmatrix} x \\ y \end{pmatrix}
+\end{equation}`] },
+  table: { alt: 'a table of surface gravity on four planets', src: [String.raw`\section{Surface gravity}
+Two of these planets nearly tie:
+`, String.raw`\begin{center}
+\begin{tabular}{lr}
+  \toprule
+  Planet  & m/s$^2$ \\
+  \midrule
+  Mercury & 3.7 \\
+  Venus   & 8.9 \\
+  Earth   & 9.8 \\
+  Mars    & 3.7 \\
+  \bottomrule
+\end{tabular}
+\end{center}`] }
+};
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Just enough LaTeX highlighting for the three examples
+const paint = line => line.replace(/(\\(?:begin|end|section))(\{)?([\w ]*)(\})?|(\\[a-zA-Z]+|\\.)|([{}])|([&<>])|(\$)/g,
+  (all, kw, open, name, close, cmd, brace, amp, dollar) =>
+    kw ? `<i class="k">${esc(kw)}</i>${open ? '<i class="b">{</i>' : ''}<i class="${kw === '\\section' ? '' : 'e'}">${esc(name || '')}</i>${close ? '<i class="b">}</i>' : ''}`
+    : cmd ? `<i class="c">${esc(cmd)}</i>` : brace ? `<i class="b">${brace}</i>` : dollar ? '<i class="m">$</i>' : esc(amp));
+const write = (text, caret) => {
+  const lines = text.split('\n');
+  $('src').innerHTML = lines.map((l, i) => `<div class="ln" data-n="${FIRST_LINE + i}"><span>${paint(l)}${caret && i === lines.length - 1 ? '<i class="caret"></i>' : ''}</span></div>`).join('');
+};
+const show = (key, part) => {
+  const img = $('out');
+  img.src = `assets/${key}-${part}.svg`;
+  img.alt = part === 2 ? `Typeset page: ${demos[key].alt}` : 'Typeset page: the section heading and first line';
+};
+const wait = ms => new Promise(r => setTimeout(r, ms));
+let run = 0;
+async function play(key) {
+  const me = ++run, [a, b] = demos[key].src;
+  for (const btn of document.querySelectorAll('.pick button')) btn.setAttribute('aria-pressed', btn.dataset.k === key);
+  if (still.matches) { write(a + b); show(key, 2); return; }
+  [1, 2].forEach(n => { new Image().src = `assets/${key}-${n}.svg`; });
+  const type = async (done, part) => {
+    for (let i = 2; i < part.length + 2; i += 2) {
+      if (me !== run) return false;
+      write(done + part.slice(0, i), true);
+      await wait(part.slice(i - 2, i).includes('\n') ? 110 : 34);
+    }
+    await wait(1000); // TexMex's default updateDelay
+    return me === run;
+  };
+  if (!await type('', a)) return;
+  show(key, 1); await wait(500);
+  if (!await type(a, b)) return;
+  show(key, 2);
+}
+for (const btn of document.querySelectorAll('.pick button')) btn.onclick = () => play(btn.dataset.k);
+write(demos.equation.src.join(''));
+setTimeout(() => { if (!run && !still.matches) play('equation'); }, 1400);
+
+$('copy').onclick = async () => {
+  let ok = true;
+  try { await navigator.clipboard.writeText($('cmd').textContent); } catch { ok = false; getSelection().selectAllChildren($('cmd')); }
+  $('copy').textContent = ok ? 'Copied' : 'Press Ctrl+C';
+  setTimeout(() => { $('copy').textContent = 'Copy'; }, 2000);
+};
+
+// Install count, refreshed daily by the main site. The line reads fine without it.
+fetch('/data/texmex-badges.json').then(r => r.json()).then(({ data }) => {
+  if (Number.isInteger(data.installs) && data.installs > 0) $('installs').textContent = `, with ${data.installs.toLocaleString('en-US')} installs so far`;
+}).catch(() => {});
+}
+</script>
+</body>
+</html>
