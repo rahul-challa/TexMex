@@ -12,6 +12,7 @@ Steps for cutting a new release. For prior release-specific walkthroughs, see [a
 
 ```bash
 # update "version" in package.json, then:
+npm test
 npm run package
 ```
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.1] - 2026-12-20
+### Fixed
+- First-time setup failing if you typed, or opened the preview again, while the LaTeX engine was downloading
+- Changes to `texmex.updateDelay` being ignored until the window was reloaded
+- Overlapping compiles. They now run one at a time, and only the newest text waits its turn
+- High contrast dark themes getting a light preview
+- Windows with no folder open overwriting each other's preview
+- Experimental peer sessions sending your own edits back to you
+
+### Changed
+- Updated `ws` and the build tools to versions without known vulnerabilities
+- `npm test` runs lint and a new test suite
+
 ## [0.1.0] - 2026-12-13
 ### Fixed
 - Preview stalling for about 30 seconds on every update. pdf.js couldn't load its worker from a VS Code webview URL and waited for the request to time out; the worker now loads from a blob

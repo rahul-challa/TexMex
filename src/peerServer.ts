@@ -4,7 +4,6 @@
  */
 
 import { WebSocket, WebSocketServer } from 'ws';
-import * as vscode from 'vscode';
 
 interface PeerMessage {
     type: 'sync' | 'change' | 'cursor' | 'compile' | 'join' | 'leave';
@@ -108,12 +107,14 @@ export class PeerCollaborationServer {
         });
     }
 
+    /** Sends to everyone in the session except the peer the message came from. */
     private broadcastToSession(sessionId: string, message: PeerMessage) {
         const sessionPeers = this.sessions.get(sessionId);
         if (!sessionPeers) return;
 
         const data = JSON.stringify(message);
         for (const peerId of sessionPeers) {
+            if (peerId === message.peerId) continue;
             const ws = this.peers.get(peerId);
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(data);

@@ -161,6 +161,8 @@ function downloadWithProgress(
             }).on('error', cleanupAndReject);
         };
 
+        file.on('error', cleanupAndReject);
+
         token.onCancellationRequested(() => {
             cancelled = true;
             cleanupAndReject(new Error('Download cancelled'));
@@ -195,11 +197,21 @@ async function extractArchive(archivePath: string, destDir: string, archiveType:
     }
 }
 
+/** The setup in progress, if any, so callers share one download. */
+let pendingSetup: Promise<string> | undefined;
+
 /**
  * Ensures the bundled Tectonic binary is present and usable, downloading and
  * extracting it on first use. Returns the absolute path to the binary.
  */
-export async function ensureEngine(context: vscode.ExtensionContext): Promise<string> {
+export function ensureEngine(context: vscode.ExtensionContext): Promise<string> {
+    if (!pendingSetup) {
+        pendingSetup = setUpEngine(context).finally(() => { pendingSetup = undefined; });
+    }
+    return pendingSetup;
+}
+
+async function setUpEngine(context: vscode.ExtensionContext): Promise<string> {
     const binaryPath = getBinaryPath(context);
     if (fs.existsSync(binaryPath)) {
         return binaryPath;
@@ -264,8 +276,12 @@ export async function ensureEngine(context: vscode.ExtensionContext): Promise<st
 
 /** Removes the cached engine binary so the next ensureEngine() call re-downloads it. */
 export async function reinstallEngine(context: vscode.ExtensionContext): Promise<string> {
+    // Don't delete files from under a setup that's still running
+    await pendingSetup?.catch(() => undefined);
+
     const engineRoot = getEngineRoot(context);
-    if (fs.existsSync(engineRoot)) {
+    // If another reinstall got here first, join its download instead
+    if (!pendingSetup && fs.existsSync(engineRoot)) {
         fs.rmSync(engineRoot, { recursive: true, force: true });
     }
     return ensureEngine(context);

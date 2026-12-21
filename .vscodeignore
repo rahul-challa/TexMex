@@ -2,6 +2,7 @@
 src/**
 .gitignore
 .yarnrc
+eslint.config.mjs
 vsc-extension-quickstart.md
 **/tsconfig.json
 **/.eslintrc.json

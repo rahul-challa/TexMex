@@ -32,13 +32,17 @@ let extensionContext: vscode.ExtensionContext;
 let rootUri: vscode.Uri | undefined;
 /** The viewer currently in the panel, if it isn't showing an error or closed. */
 let viewer: { isDark: boolean; ready: boolean; pendingPdf?: string } | undefined;
+/** Compiles share scratch files, so they run one at a time. Only the newest request waits. */
+let isCompiling = false;
+let nextCompile: (() => Promise<void>) | undefined;
 
 /**
  * Returns a stable per-workspace scratch directory under the OS temp folder,
  * so TexMex doesn't leave a `.texmex-temp` folder inside the user's project.
+ * Windows with no folder open each get their own, keyed by extension host process.
  */
 function getTempDir(): string {
-    const root = vscode.workspace.rootPath || 'no-workspace';
+    const root = vscode.workspace.rootPath || `no-workspace-${process.pid}`;
     const hash = crypto.createHash('md5').update(root).digest('hex').slice(0, 10);
     const dir = path.join(os.tmpdir(), 'texmex', hash);
     if (!fs.existsSync(dir)) {
@@ -63,6 +67,11 @@ function findTexEditor(): vscode.TextEditor | undefined {
     }
 
     return vscode.window.visibleTextEditors.find(editor => isTexDocument(editor.document));
+}
+
+function isDarkTheme(): boolean {
+    const { kind } = vscode.window.activeColorTheme;
+    return kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast;
 }
 
 /**
@@ -97,7 +106,7 @@ export function activate(context: vscode.ExtensionContext) {
     const enablePeerWork = config.get<boolean>('enablePeerWork', false);
 
     if (enablePeerWork) {
-        initializePeerServer(context);
+        initializePeerServer();
     }
 
     // Show welcome page on install or update
@@ -193,7 +202,7 @@ export function activate(context: vscode.ExtensionContext) {
                     rootUri = event.document.uri;
                 }
                 updatePreview(event.document);
-            }, config.get('updateDelay', 1000));
+            }, vscode.workspace.getConfiguration('texmex').get('updateDelay', 1000));
         }
 
         // Broadcast changes to peers
@@ -224,7 +233,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
 }
 
-async function initializePeerServer(context: vscode.ExtensionContext) {
+async function initializePeerServer() {
     try {
         peerServer = new PeerCollaborationServer();
         serverPort = await peerServer.start(vscode.workspace.getConfiguration('texmex').get<number>('peerServerPort', 3000));
@@ -357,7 +366,7 @@ async function handlePdfDownload() {
  */
 async function showPdf(panel: vscode.WebviewPanel, pdfPath: string) {
     const pdf = await convertPdfToBase64(pdfPath);
-    const isDark = vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark;
+    const isDark = isDarkTheme();
 
     if (viewer && viewer.isDark === isDark) {
         if (viewer.ready) {
@@ -375,24 +384,48 @@ async function showPdf(panel: vscode.WebviewPanel, pdfPath: string) {
 /** Replaces the viewer with an error message. */
 function showError(panel: vscode.WebviewPanel, error: Error) {
     viewer = undefined;
-    panel.webview.html = getErrorHtml(error, vscode.window.activeColorTheme.kind === vscode.ColorThemeKind.Dark);
+    panel.webview.html = getErrorHtml(error, isDarkTheme());
+}
+
+/**
+ * Runs a compile once the current one finishes. A newer request replaces one
+ * that's still waiting, so fast typing never builds up a queue.
+ */
+async function queueCompile(compile: () => Promise<void>) {
+    nextCompile = compile;
+    if (isCompiling) return;
+
+    isCompiling = true;
+    try {
+        while (nextCompile) {
+            const current: () => Promise<void> = nextCompile;
+            nextCompile = undefined;
+            await current();
+        }
+    } finally {
+        isCompiling = false;
+    }
 }
 
 /**
  * Updates the preview panel with the latest compiled PDF.
  * @param document The current LaTeX document
  */
-async function updatePreview(document: vscode.TextDocument) {
+function updatePreview(document: vscode.TextDocument): Promise<void> {
+    return queueCompile(() => compileDocument(document));
+}
+
+async function compileDocument(document: vscode.TextDocument) {
     if (!previewPanel) return;
 
     const content = document.getText();
     const tempDir = getTempDir();
     const tempFile = path.join(tempDir, 'temp.tex');
 
-    // Write content to temp file
-    fs.writeFileSync(tempFile, content);
-
     try {
+        // Write content to temp file
+        fs.writeFileSync(tempFile, content);
+
         const sourceDir = document.uri.scheme === 'file' ? path.dirname(document.uri.fsPath) : undefined;
         const result = await compileLatex(extensionContext, tempFile, tempDir, sourceDir);
 
@@ -412,7 +445,11 @@ async function updatePreview(document: vscode.TextDocument) {
  * Updates preview from a specific file (used for peer sync).
  * @param filePath Path to the LaTeX file to compile
  */
-async function updatePreviewWithFile(filePath: string) {
+function updatePreviewWithFile(filePath: string): Promise<void> {
+    return queueCompile(() => compileFile(filePath));
+}
+
+async function compileFile(filePath: string) {
     if (!previewPanel) return;
 
     const tempDir = path.dirname(filePath);
@@ -458,5 +495,14 @@ export async function deactivate() {
 
     if (peerServer) {
         await peerServer.stop();
+    }
+
+    // Nothing will reuse the scratch folder of a window that had no folder open
+    if (!vscode.workspace.rootPath) {
+        try {
+            fs.rmSync(getTempDir(), { recursive: true, force: true });
+        } catch {
+            // A compile may still have files open; the OS clears its temp folder
+        }
     }
 } 
